@@ -101,4 +101,48 @@ erDiagram
 
 ## Step 3: Physical model
 
-_Coming next._
+PostgreSQL 16, schema `p01_pokemon`: see [`sql/01_create_tables.sql`](sql/01_create_tables.sql).
+
+| Physical decision | Why |
+|---|---|
+| `not null` and `check` constraints | Business rules enforced by the database (e.g. base stat 1–255, at most two types) |
+| `on delete restrict` on reference data | Deleting a shared type, ability or generation by mistake is blocked |
+| `on delete cascade` on junction rows | Facts about a Pokémon disappear with the Pokémon, so there are no orphans |
+| `unique (pokemon_id, slot)` on `pokemon_type` | One primary and one secondary type at most |
+
+## Pipeline
+
+1. **Extract:** [`ingest/load.py`](ingest/load.py) calls PokeAPI: generation 1, types, stats and 151 Pokémon (about 155 polite requests)
+2. **Transform:** nested JSON lists become rows for the junction tables
+3. **Load:** upserts in one transaction, parents before children; safe to rerun (idempotent)
+
+Validated row counts: 151 Pokémon, 906 stat rows (151 × 6), 218 type rows (67 dual-type Pokémon).
+
+## How to run
+
+```powershell
+docker compose up -d
+Get-Content projects\01-modeling-levels\sql\01_create_tables.sql | docker exec -i odm-postgres psql -U odm -d data_modeling -v ON_ERROR_STOP=1
+python projects\01-modeling-levels\ingest\load.py
+Get-Content projects\01-modeling-levels\queries\business_question.sql | docker exec -i odm-postgres psql -U odm -d data_modeling -P pager=off
+```
+
+## Answer
+
+Top combinations by average base-stat total (generation 1), from [`queries/business_question.sql`](queries/business_question.sql):
+
+| Primary | Secondary | Pokémon | Avg total | Max total |
+|---|---|---|---|---|
+| dragon | flying | 1 | 600 | 600 |
+| ice | flying | 1 | 580 | 580 |
+| electric | flying | 1 | 580 | 580 |
+| fire | flying | 2 | 557 | 580 |
+| water | ice | 3 | 512 | 535 |
+| psychic | – | 7 | 472 | 680 |
+
+**Interpretation:** the top rows are single legendary Pokémon (Articuno, Zapdos, Moltres) or a single Pokémon (Dragonite), so they are not evidence that a type combination is overpowered. Combinations with at least 3 Pokémon (e.g. water/ice) are a better basis for rebalancing.
+
+## Limitations and next steps
+
+- Only generation 1 is loaded; `move` is modeled but not loaded yet.
+- Legendary Pokémon distort averages. Adding `is_legendary` (from the `pokemon-species` endpoint) would let designers exclude them, which is a model change driven by the business question.
