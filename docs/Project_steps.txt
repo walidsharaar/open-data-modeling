@@ -1,54 +1,46 @@
-OPEN DATA MODELING - SETUP AND RUN STEPS
+Open Data Modeling: setup and run guide
 
-Environment: Windows, PowerShell, VS Code, Git, Python 3.12, Docker Desktop
-Repository:  https://github.com/walidsharaar/open-data-modeling
-Local path:  D:\Projects\open-data-modeling
+This guide walks through everything needed to set up the repository, start the database and run project 01 from scratch. It is written for Windows with PowerShell, VS Code, Git, Python 3.12 and Docker Desktop.
 
-Run every command from the repository root unless a step says otherwise:
+The repository lives at https://github.com/walidsharaar/open-data-modeling and the local copy is in D:\Projects\open-data-modeling. Unless a step says otherwise, run every command from that folder:
+
     cd D:\Projects\open-data-modeling
 
 
+1. Creating the repository
 
-STEP 1
+This only needs to be done once. On GitHub, create a new public repository called open-data-modeling. Tick the option to add a README, choose Python as the .gitignore template and MIT as the license. For the description I used:
 
-On GitHub, create a new repository:
-    Name:        open-data-modeling
-    Description: Learn every data modeling technique by building it: one real
-                 project per model, each with a free public API, a business
-                 question and a PostgreSQL implementation.
-    Visibility:  Public
-    README:      on
-    .gitignore:  Python
-    License:     MIT License
-    Topics (About > gear icon): data-modeling, data-engineering,
-                 analytics-engineering, postgresql, sql, python, open-data, learning
+    Learn every data modeling technique by building it: one real project per model, each with a free public API, a business question and a PostgreSQL implementation.
 
-Clone it:
+In the About box on the repository page (the gear icon), add a few topics so people can find it: data-modeling, data-engineering, analytics-engineering, postgresql, sql, python, open-data and learning.
+
+Then clone it to your computer:
+
     cd D:\Projects
     git clone https://github.com/walidsharaar/open-data-modeling.git
     cd open-data-modeling
 
 
+2. Making line endings consistent
 
-STEP 2 
-
-Why: Windows uses CRLF line endings, Linux/Docker uses LF. This makes every
-file use LF in the repository, on every operating system.
+Windows and Linux end lines of text differently, and Docker runs Linux. To avoid problems later, tell Git to store every text file with Linux line endings. Paste this into PowerShell as one block:
 
     @'
     # Store all text files with LF line endings, on every operating system
     * text=auto eol=lf
     '@ | Set-Content .gitattributes -Encoding utf8
 
+Then commit it:
+
     git add .gitattributes
     git commit -m "chore: normalize line endings to LF"
     git push
 
 
+3. Setting up the database with Docker
 
-STEP 3
-
-Location: repository root (shared by all projects).
+The database is PostgreSQL 16, running inside Docker so that everyone who clones the repository gets exactly the same setup. The configuration lives in a file called docker-compose.yml in the root of the repository. Create it by pasting this block into PowerShell:
 
     @'
     services:
@@ -60,7 +52,7 @@ Location: repository root (shared by all projects).
           POSTGRES_PASSWORD: odm
           POSTGRES_DB: data_modeling
         ports:
-          - "5432:5432"
+          - "5433:5432"
         volumes:
           - pgdata:/var/lib/postgresql/data
 
@@ -68,227 +60,290 @@ Location: repository root (shared by all projects).
       pgdata:
     '@ | Set-Content docker-compose.yml -Encoding utf8
 
-    Get-Content docker-compose.yml        # check the file is not empty
+You can check that the file was written correctly with Get-Content docker-compose.yml.
+
+A note on the port: "5433:5432" means that port 5433 on Windows leads to port 5432 inside the container. We use 5433 because this computer also has a PostgreSQL installed directly on Windows, which already uses 5432. A note on the password: a simple password like this is fine for a local learning database, but real passwords should never be committed to Git.
+
+Commit the file:
 
     git add docker-compose.yml
     git commit -m "chore: add PostgreSQL 16 via docker compose"
     git push
 
-Note: the simple password is fine only for local learning.
-Real passwords never go into Git.
+
+4. Starting the database
+
+Do this at the start of every working session. First start Docker Desktop, either from the Start menu or with:
+
+    Start-Process "C:\Program Files\Docker\Docker\Docker Desktop.exe"
+
+Give it a minute, then check that the engine is running. This should print a version number:
+
+    docker info --format "{{.ServerVersion}}"
+
+Now start PostgreSQL and confirm it is up. You should see odm-postgres with a status starting with "Up" and the port 5433:
+
+    docker compose up -d
+    docker ps
 
 
+5. Connecting to the database
 
-STEP 4
+These are the connection details for any tool:
 
-1. Start Docker Desktop (or from PowerShell):
-       Start-Process "C:\Program Files\Docker\Docker\Docker Desktop.exe"
+    Host: localhost
+    Port: 5433
+    Database: data_modeling
+    User: odm
+    Password: odm
 
-2. Wait until the engine runs. This must print a version number:
-       docker info --format "{{.ServerVersion}}"
+The quickest way in is psql, which runs inside the container:
 
-3. Start the database:
-       docker compose up -d
-
-4. Check it is running (look for odm-postgres, status "Up"):
-       docker ps
-
-
-
-STEP 5
-
-Open an interactive SQL shell:
     docker exec -it odm-postgres psql -U odm -d data_modeling
 
-Useful commands inside psql (prompt: data_modeling=#):
-    select version();          -- check the PostgreSQL version
-    \dn                        -- list schemas
-    \dt p01_pokemon.*          -- list tables of project 01
-    \d p01_pokemon.pokemon     -- describe one table
-    \q                         -- quit psql
+Inside psql you can run SQL directly, for example select version(); to see the PostgreSQL version. A few shortcuts are useful: \dn lists schemas, \dt p01_pokemon.* lists the tables of project 01, \d p01_pokemon.pokemon describes one table, and \q quits.
 
-Run a single command without opening the shell:
-    docker exec -it odm-postgres psql -U odm -d data_modeling -c "\dt p01_pokemon.*"
+To run a single command without opening psql, use -c. Add -P pager=off so the result prints straight into the terminal:
+
+    docker exec -it odm-postgres psql -U odm -d data_modeling -P pager=off -c "\dt p01_pokemon.*"
+
+To connect from the VS Code PostgreSQL extension, use its Connection String tab and paste:
+
+    postgresql://odm:odm@localhost:5433/data_modeling?sslmode=disable
+
+The normal form hides the port and SSL settings under Advanced, which is easy to miss.
 
 
+6. Creating project 01
 
-STEP 6
+Each project gets its own folder. For project 01:
 
-    mkdir projects\01-modeling-levels
     mkdir projects\01-modeling-levels\sql
-
     New-Item projects\01-modeling-levels\README.md -ItemType File
     code projects\01-modeling-levels\README.md
-    (contains: scenario, business question, conceptual model, logical model)
+
+The README holds the scenario, the business question, the conceptual model and the logical model. Commit it once it is written:
 
     git add projects\01-modeling-levels\README.md
     git commit -m "docs(p01): add conceptual model"
     git push
 
 
+7. Writing the physical model
 
-STEP 7
+The physical model is the SQL that creates the tables. Create the file and open it in VS Code:
 
-Create the file:
     New-Item projects\01-modeling-levels\sql\01_create_tables.sql -ItemType File
     code projects\01-modeling-levels\sql\01_create_tables.sql
 
-Content of 01_create_tables.sql:
+This is the content of the file:
 
--- Project 01: physical model in PostgreSQL 16
--- Each project gets its own schema, so projects never clash.
-drop schema if exists p01_pokemon cascade;
-create schema p01_pokemon;
-set search_path to p01_pokemon;
+    -- Project 01: physical model in PostgreSQL 16
+    -- Each project gets its own schema, so projects never clash.
+    drop schema if exists p01_pokemon cascade;
+    create schema p01_pokemon;
+    set search_path to p01_pokemon;
 
---  Entities 
+    create table generation (
+        id      integer primary key,
+        name    text not null unique,
+        region  text not null
+    );
 
-create table generation (
-    id      integer primary key,
-    name    text not null unique,
-    region  text not null
-);
+    create table pokemon (
+        id             integer primary key,
+        name           text    not null unique,
+        height         integer not null check (height > 0),
+        weight         integer not null check (weight > 0),
+        generation_id  integer not null
+            references generation (id) on delete restrict
+    );
 
-create table pokemon (
-    id             integer primary key,
-    name           text    not null unique,
-    height         integer not null check (height > 0),   -- decimetres
-    weight         integer not null check (weight > 0),   -- hectograms
-    generation_id  integer not null
-        references generation (id) on delete restrict
-);
+    create table type (
+        id    integer primary key,
+        name  text not null unique
+    );
 
-create table type (
-    id    integer primary key,
-    name  text not null unique
-);
+    create table ability (
+        id      integer primary key,
+        name    text not null unique,
+        effect  text
+    );
 
-create table ability (
-    id      integer primary key,
-    name    text not null unique,
-    effect  text
-);
+    create table stat (
+        id    integer primary key,
+        name  text not null unique
+    );
 
-create table stat (
-    id    integer primary key,
-    name  text not null unique
-);
+    create table move (
+        id        integer primary key,
+        name      text not null unique,
+        power     integer check (power >= 0),
+        accuracy  integer check (accuracy between 0 and 100),
+        type_id   integer not null references type (id) on delete restrict
+    );
 
-create table move (
-    id        integer primary key,
-    name      text not null unique,
-    power     integer check (power >= 0),
-    accuracy  integer check (accuracy between 0 and 100),
-    type_id   integer not null references type (id) on delete restrict
-);
+    create table pokemon_type (
+        pokemon_id  integer not null references pokemon (id) on delete cascade,
+        type_id     integer not null references type (id) on delete restrict,
+        slot        integer not null check (slot in (1, 2)),
+        primary key (pokemon_id, type_id),
+        unique (pokemon_id, slot)
+    );
 
--- Junction tables (many-to-many) 
+    create table pokemon_ability (
+        pokemon_id  integer not null references pokemon (id) on delete cascade,
+        ability_id  integer not null references ability (id) on delete restrict,
+        is_hidden   boolean not null,
+        slot        integer not null check (slot between 1 and 3),
+        primary key (pokemon_id, ability_id)
+    );
 
-create table pokemon_type (
-    pokemon_id  integer not null references pokemon (id) on delete cascade,
-    type_id     integer not null references type (id) on delete restrict,
-    slot        integer not null check (slot in (1, 2)),
-    primary key (pokemon_id, type_id),
-    unique (pokemon_id, slot)
-);
+    create table pokemon_stat (
+        pokemon_id  integer not null references pokemon (id) on delete cascade,
+        stat_id     integer not null references stat (id) on delete restrict,
+        base_stat   integer not null check (base_stat between 1 and 255),
+        primary key (pokemon_id, stat_id)
+    );
 
-create table pokemon_ability (
-    pokemon_id  integer not null references pokemon (id) on delete cascade,
-    ability_id  integer not null references ability (id) on delete restrict,
-    is_hidden   boolean not null,
-    slot        integer not null check (slot between 1 and 3),
-    primary key (pokemon_id, ability_id)
-);
-
-create table pokemon_stat (
-    pokemon_id  integer not null references pokemon (id) on delete cascade,
-    stat_id     integer not null references stat (id) on delete restrict,
-    base_stat   integer not null check (base_stat between 1 and 255),
-    primary key (pokemon_id, stat_id)
-);
-
-create table pokemon_move (
-    pokemon_id     integer not null references pokemon (id) on delete cascade,
-    move_id        integer not null references move (id) on delete restrict,
-    learn_method   text    not null,
-    level_learned  integer check (level_learned >= 0),
-    primary key (pokemon_id, move_id, learn_method)
-);
-
--- (end of file)
+    create table pokemon_move (
+        pokemon_id     integer not null references pokemon (id) on delete cascade,
+        move_id        integer not null references move (id) on delete restrict,
+        learn_method   text    not null,
+        level_learned  integer check (level_learned >= 0),
+        primary key (pokemon_id, move_id, learn_method)
+    );
 
 
+8. Creating the tables
 
-STEP 8 - RUN THE SQL FILE AGAINST POSTGRESQL
+Send the SQL file to PostgreSQL. The pipe passes the file into psql inside the container, and ON_ERROR_STOP makes it stop at the first error instead of carrying on:
 
     Get-Content projects\01-modeling-levels\sql\01_create_tables.sql | docker exec -i odm-postgres psql -U odm -d data_modeling -v ON_ERROR_STOP=1
 
-    -i               lets the container receive the file through the pipe
-    ON_ERROR_STOP=1  stops at the first error instead of hiding it
+You should see CREATE SCHEMA followed by CREATE TABLE ten times. The script drops and recreates the schema, so it is safe to run again. To check that all ten tables exist:
 
-Expected output: CREATE SCHEMA, SET, then CREATE TABLE ten times.
-The script drops and recreates the schema, so it is safe to run again.
+    docker exec -it odm-postgres psql -U odm -d data_modeling -P pager=off -c "\dt p01_pokemon.*"
 
-Check the result (should list 10 tables):
-    docker exec -it odm-postgres psql -U odm -d data_modeling -c "\dt p01_pokemon.*"
+Then commit:
 
-Commit:
     git add projects\01-modeling-levels\sql\01_create_tables.sql
     git commit -m "feat(p01): add physical model DDL for PostgreSQL"
     git push
 
 
+9. Setting up Python
 
-STOP, RESTART, RESET
+Python packages are installed into a virtual environment, a private folder for this project only, so they never interfere with other projects on the computer. Create and activate it:
 
-Stop the database (data is kept):
-    docker compose down
+    python -m venv .venv
+    .venv\Scripts\Activate.ps1
 
-Start it again:
-    docker compose up -d
+Your prompt now starts with (.venv). If PowerShell refuses to run the activation script, allow it once with Set-ExecutionPolicy -Scope CurrentUser RemoteSigned and try again. You need to activate the environment again in every new terminal.
 
-Delete everything, including all data (start fresh):
-    docker compose down -v
+Install the two packages we use, requests for calling APIs and psycopg for talking to PostgreSQL, and record their versions in requirements.txt:
 
+    pip install requests "psycopg[binary]"
+    pip freeze | Out-File -Encoding utf8 requirements.txt
 
+Anyone who clones the repository can then install the same versions with pip install -r requirements.txt. The .venv folder itself is ignored by Git, which is what we want.
 
-GIT CHEAT SHEET
-
-    git status                  what changed, what is untracked
-    git add <file>              choose a change for the next commit
-    git commit -m "<message>"   save the chosen changes as one step
-    git push                    upload commits to GitHub
-    git log --oneline           show history
-
-Commit message format (Conventional Commits):
-    docs(p01): ...     documentation
-    feat(p01): ...     new functionality (tables, scripts, models)
-    fix(p01): ...      bug fix
-    chore: ...         setup and tooling, not tied to one project
+    git add requirements.txt
+    git commit -m "chore: add Python requirements"
+    git push
 
 
+10. Exploring the API
 
-PROBLEMS WE HIT AND HOW WE FIXED THEM
+Before building a pipeline, it helps to look at what the API actually returns. The file projects\01-modeling-levels\ingest\explore.py is a small scratch script for that:
 
-"projects/ is untracked" / nothing committed after git add
-    The file was named Readme.md, not README.md. Git compares names
-    case-sensitively. Rename in two steps (Windows ignores case-only renames):
-        Rename-Item projects\01-modeling-levels\Readme.md temp.md
-        Rename-Item projects\01-modeling-levels\temp.md README.md
+    import requests
 
-"empty compose file"
-    The file was not saved. Write it with Set-Content (Step 3), or save in
-    VS Code with Ctrl+S, then check with Get-Content.
+    BASE_URL = "https://pokeapi.co/api/v2"
+    response = requests.get(f"{BASE_URL}/pokemon/pikachu", timeout=30)
+    print("Status:", response.status_code)
+    data = response.json()
+    print("Top-level keys:", list(data.keys()))
+    print("Name:", data["name"], "| Height:", data["height"], "| Weight:", data["weight"])
+    for t in data["types"]:
+        print("Type:", t["type"]["name"], "in slot", t["slot"])
+    for a in data["abilities"]:
+        print("Ability:", a["ability"]["name"], "| hidden:", a["is_hidden"])
+    for s in data["stats"]:
+        print("Stat:", s["stat"]["name"], "=", s["base_stat"])
 
-"failed to connect to the docker API ... daemon is running"
-    Docker Desktop is not running. Start it and wait until
-    docker info --format "{{.ServerVersion}}" prints a version.
+Run it with:
 
-"New-Item : The file ... already exists"
-    The file was already created (for example in VS Code). Just open and edit it.
+    python projects\01-modeling-levels\ingest\explore.py
 
-"warning: LF will be replaced by CRLF"
-    Line-ending warning on Windows. Fixed permanently by .gitattributes (Step 2).
 
-"mkdir -p" does not work in PowerShell
-    Not needed: PowerShell's mkdir creates parent folders automatically.
+11. Loading the data
+
+The real pipeline is projects\01-modeling-levels\ingest\load.py. It extracts generation 1 (151 Pokémon) from PokeAPI, transforms the nested JSON into rows for each table, and loads them into PostgreSQL in a single transaction, parent tables before child tables. Make sure the connection string in the script uses port 5433:
+
+    DSN = "postgresql://odm:odm@localhost:5433/data_modeling"
+
+With Docker running and the virtual environment active, run it. It takes about half a minute to a minute:
+
+    python projects\01-modeling-levels\ingest\load.py
+
+At the end it should report 151 rows in pokemon, 906 in pokemon_stat, 218 in pokemon_type and 395 in pokemon_ability. Running it a second time is safe: the counts stay the same, because the primary keys together with "on conflict do update" turn a second insert into an update. You can check a count at any time:
+
+    docker exec -it odm-postgres psql -U odm -d data_modeling -P pager=off -c "select count(*) from p01_pokemon.pokemon_stat"
+
+Commit the scripts:
+
+    git add projects\01-modeling-levels\ingest
+    git commit -m "feat(p01): load generation 1 from PokeAPI into PostgreSQL"
+    git push
+
+
+12. Answering the business question
+
+The query in projects\01-modeling-levels\queries\business_question.sql ranks type combinations by their average base-stat total. Run it with:
+
+    Get-Content projects\01-modeling-levels\queries\business_question.sql | docker exec -i odm-postgres psql -U odm -d data_modeling -P pager=off
+
+Write the answer and its interpretation into the project README, then commit:
+
+    git add projects\01-modeling-levels
+    git commit -m "docs(p01): add physical model, pipeline and answer"
+    git push
+
+
+Stopping and resetting
+
+To stop the database while keeping its data, run docker compose down. To start it again, run docker compose up -d. To delete everything including the data and start completely fresh, run docker compose down -v.
+
+
+A short Git reminder
+
+git status shows what has changed. git add chooses which changes go into the next commit, git commit saves them as one step with a message, and git push uploads your commits to GitHub. git log --oneline shows the history.
+
+Commit messages start with a type and, where it applies, the project: docs(p01) for documentation, feat(p01) for new tables or scripts, fix(p01) for corrections, and chore for setup work that is not tied to one project.
+
+
+Problems we ran into and how we solved them
+
+Nothing was committed and Git said projects/ was untracked. The file was called Readme.md instead of README.md, and Git compares names case-sensitively. Windows will not rename a file when only the capitalization changes, so rename it in two steps:
+
+    Rename-Item projects\01-modeling-levels\Readme.md temp.md
+    Rename-Item projects\01-modeling-levels\temp.md README.md
+
+Docker said "empty compose file". The file had not been saved. Writing it from PowerShell as in step 3 avoids this, and Get-Content shows whether it has content.
+
+Docker said it failed to connect to the Docker API. Docker Desktop was not running. Start it and wait until docker info prints a version number.
+
+New-Item said the file already exists. It had already been created in VS Code, so just open it and edit it.
+
+Git warned that LF will be replaced by CRLF, or the other way round. These are line-ending warnings. The .gitattributes file from step 2 takes care of them, and they are harmless.
+
+psql printed "q: not found" and "press RETURN". The output went through a pager that does not work well in this container. Adding -P pager=off to the command fixes it.
+
+Python reported a failed password authentication in German. Python had reached the PostgreSQL installed on Windows, which answers in German and listens on 5432, instead of the Docker one. Moving Docker to port 5433 and using 5433 in the connection string solved it. Get-Service *postgres* shows whether a Windows PostgreSQL exists.
+
+Python reported "connection refused" on port 5433. The container was still running with the old port because the compose file change had not been saved. Select-String -Path docker-compose.yml -Pattern "543" shows the current setting, and docker compose up -d recreates the container with the new one. Test-NetConnection localhost -Port 5433 confirms the port is reachable.
+
+The VS Code PostgreSQL extension could not connect. Its form hides the port and SSL settings under Advanced. Using the Connection String tab, as described in step 5, works straight away.
+
+mkdir -p does not work in PowerShell. It is not needed there, because PowerShell's mkdir creates parent folders automatically.
