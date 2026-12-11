@@ -1,0 +1,294 @@
+OPEN DATA MODELING - SETUP AND RUN STEPS
+
+Environment: Windows, PowerShell, VS Code, Git, Python 3.12, Docker Desktop
+Repository:  https://github.com/walidsharaar/open-data-modeling
+Local path:  D:\Projects\open-data-modeling
+
+Run every command from the repository root unless a step says otherwise:
+    cd D:\Projects\open-data-modeling
+
+
+
+STEP 1
+
+On GitHub, create a new repository:
+    Name:        open-data-modeling
+    Description: Learn every data modeling technique by building it: one real
+                 project per model, each with a free public API, a business
+                 question and a PostgreSQL implementation.
+    Visibility:  Public
+    README:      on
+    .gitignore:  Python
+    License:     MIT License
+    Topics (About > gear icon): data-modeling, data-engineering,
+                 analytics-engineering, postgresql, sql, python, open-data, learning
+
+Clone it:
+    cd D:\Projects
+    git clone https://github.com/walidsharaar/open-data-modeling.git
+    cd open-data-modeling
+
+
+
+STEP 2 
+
+Why: Windows uses CRLF line endings, Linux/Docker uses LF. This makes every
+file use LF in the repository, on every operating system.
+
+    @'
+    # Store all text files with LF line endings, on every operating system
+    * text=auto eol=lf
+    '@ | Set-Content .gitattributes -Encoding utf8
+
+    git add .gitattributes
+    git commit -m "chore: normalize line endings to LF"
+    git push
+
+
+
+STEP 3
+
+Location: repository root (shared by all projects).
+
+    @'
+    services:
+      postgres:
+        image: postgres:16
+        container_name: odm-postgres
+        environment:
+          POSTGRES_USER: odm
+          POSTGRES_PASSWORD: odm
+          POSTGRES_DB: data_modeling
+        ports:
+          - "5432:5432"
+        volumes:
+          - pgdata:/var/lib/postgresql/data
+
+    volumes:
+      pgdata:
+    '@ | Set-Content docker-compose.yml -Encoding utf8
+
+    Get-Content docker-compose.yml        # check the file is not empty
+
+    git add docker-compose.yml
+    git commit -m "chore: add PostgreSQL 16 via docker compose"
+    git push
+
+Note: the simple password is fine only for local learning.
+Real passwords never go into Git.
+
+
+
+STEP 4
+
+1. Start Docker Desktop (or from PowerShell):
+       Start-Process "C:\Program Files\Docker\Docker\Docker Desktop.exe"
+
+2. Wait until the engine runs. This must print a version number:
+       docker info --format "{{.ServerVersion}}"
+
+3. Start the database:
+       docker compose up -d
+
+4. Check it is running (look for odm-postgres, status "Up"):
+       docker ps
+
+
+
+STEP 5
+
+Open an interactive SQL shell:
+    docker exec -it odm-postgres psql -U odm -d data_modeling
+
+Useful commands inside psql (prompt: data_modeling=#):
+    select version();          -- check the PostgreSQL version
+    \dn                        -- list schemas
+    \dt p01_pokemon.*          -- list tables of project 01
+    \d p01_pokemon.pokemon     -- describe one table
+    \q                         -- quit psql
+
+Run a single command without opening the shell:
+    docker exec -it odm-postgres psql -U odm -d data_modeling -c "\dt p01_pokemon.*"
+
+
+
+STEP 6
+
+    mkdir projects\01-modeling-levels
+    mkdir projects\01-modeling-levels\sql
+
+    New-Item projects\01-modeling-levels\README.md -ItemType File
+    code projects\01-modeling-levels\README.md
+    (contains: scenario, business question, conceptual model, logical model)
+
+    git add projects\01-modeling-levels\README.md
+    git commit -m "docs(p01): add conceptual model"
+    git push
+
+
+
+STEP 7
+
+Create the file:
+    New-Item projects\01-modeling-levels\sql\01_create_tables.sql -ItemType File
+    code projects\01-modeling-levels\sql\01_create_tables.sql
+
+Content of 01_create_tables.sql:
+
+-- Project 01: physical model in PostgreSQL 16
+-- Each project gets its own schema, so projects never clash.
+drop schema if exists p01_pokemon cascade;
+create schema p01_pokemon;
+set search_path to p01_pokemon;
+
+--  Entities 
+
+create table generation (
+    id      integer primary key,
+    name    text not null unique,
+    region  text not null
+);
+
+create table pokemon (
+    id             integer primary key,
+    name           text    not null unique,
+    height         integer not null check (height > 0),   -- decimetres
+    weight         integer not null check (weight > 0),   -- hectograms
+    generation_id  integer not null
+        references generation (id) on delete restrict
+);
+
+create table type (
+    id    integer primary key,
+    name  text not null unique
+);
+
+create table ability (
+    id      integer primary key,
+    name    text not null unique,
+    effect  text
+);
+
+create table stat (
+    id    integer primary key,
+    name  text not null unique
+);
+
+create table move (
+    id        integer primary key,
+    name      text not null unique,
+    power     integer check (power >= 0),
+    accuracy  integer check (accuracy between 0 and 100),
+    type_id   integer not null references type (id) on delete restrict
+);
+
+-- Junction tables (many-to-many) 
+
+create table pokemon_type (
+    pokemon_id  integer not null references pokemon (id) on delete cascade,
+    type_id     integer not null references type (id) on delete restrict,
+    slot        integer not null check (slot in (1, 2)),
+    primary key (pokemon_id, type_id),
+    unique (pokemon_id, slot)
+);
+
+create table pokemon_ability (
+    pokemon_id  integer not null references pokemon (id) on delete cascade,
+    ability_id  integer not null references ability (id) on delete restrict,
+    is_hidden   boolean not null,
+    slot        integer not null check (slot between 1 and 3),
+    primary key (pokemon_id, ability_id)
+);
+
+create table pokemon_stat (
+    pokemon_id  integer not null references pokemon (id) on delete cascade,
+    stat_id     integer not null references stat (id) on delete restrict,
+    base_stat   integer not null check (base_stat between 1 and 255),
+    primary key (pokemon_id, stat_id)
+);
+
+create table pokemon_move (
+    pokemon_id     integer not null references pokemon (id) on delete cascade,
+    move_id        integer not null references move (id) on delete restrict,
+    learn_method   text    not null,
+    level_learned  integer check (level_learned >= 0),
+    primary key (pokemon_id, move_id, learn_method)
+);
+
+-- (end of file)
+
+
+
+STEP 8 - RUN THE SQL FILE AGAINST POSTGRESQL
+
+    Get-Content projects\01-modeling-levels\sql\01_create_tables.sql | docker exec -i odm-postgres psql -U odm -d data_modeling -v ON_ERROR_STOP=1
+
+    -i               lets the container receive the file through the pipe
+    ON_ERROR_STOP=1  stops at the first error instead of hiding it
+
+Expected output: CREATE SCHEMA, SET, then CREATE TABLE ten times.
+The script drops and recreates the schema, so it is safe to run again.
+
+Check the result (should list 10 tables):
+    docker exec -it odm-postgres psql -U odm -d data_modeling -c "\dt p01_pokemon.*"
+
+Commit:
+    git add projects\01-modeling-levels\sql\01_create_tables.sql
+    git commit -m "feat(p01): add physical model DDL for PostgreSQL"
+    git push
+
+
+
+STOP, RESTART, RESET
+
+Stop the database (data is kept):
+    docker compose down
+
+Start it again:
+    docker compose up -d
+
+Delete everything, including all data (start fresh):
+    docker compose down -v
+
+
+
+GIT CHEAT SHEET
+
+    git status                  what changed, what is untracked
+    git add <file>              choose a change for the next commit
+    git commit -m "<message>"   save the chosen changes as one step
+    git push                    upload commits to GitHub
+    git log --oneline           show history
+
+Commit message format (Conventional Commits):
+    docs(p01): ...     documentation
+    feat(p01): ...     new functionality (tables, scripts, models)
+    fix(p01): ...      bug fix
+    chore: ...         setup and tooling, not tied to one project
+
+
+
+PROBLEMS WE HIT AND HOW WE FIXED THEM
+
+"projects/ is untracked" / nothing committed after git add
+    The file was named Readme.md, not README.md. Git compares names
+    case-sensitively. Rename in two steps (Windows ignores case-only renames):
+        Rename-Item projects\01-modeling-levels\Readme.md temp.md
+        Rename-Item projects\01-modeling-levels\temp.md README.md
+
+"empty compose file"
+    The file was not saved. Write it with Set-Content (Step 3), or save in
+    VS Code with Ctrl+S, then check with Get-Content.
+
+"failed to connect to the docker API ... daemon is running"
+    Docker Desktop is not running. Start it and wait until
+    docker info --format "{{.ServerVersion}}" prints a version.
+
+"New-Item : The file ... already exists"
+    The file was already created (for example in VS Code). Just open and edit it.
+
+"warning: LF will be replaced by CRLF"
+    Line-ending warning on Windows. Fixed permanently by .gitattributes (Step 2).
+
+"mkdir -p" does not work in PowerShell
+    Not needed: PowerShell's mkdir creates parent folders automatically.
